@@ -1,0 +1,471 @@
+/* ==============================================================
+   Unified stylesheet for the Pax Dei‑inspired Crafting Calculator
+   (everything in ONE file – original theme + recipe‑form rules)
+   ============================================================== */
+
+/* -----------------------------------------------------------------
+   1️⃣  VARIABLES (keep at the top – used by the whole file)
+   ----------------------------------------------------------------- */
+:root {
+    --parchment: #efe6d6;
+    /* warm parchment */
+    --paper-edge: #d6c6a3;
+    --wood: #6b4423;
+    /* dark wooden accent */
+    --gold: #c89b3a;
+    /* gold accent */
+    --muted: #6a5a42;
+    /* muted brown */
+    --ink: #2b2318;
+    /* main text */
+    --card-bg: linear-gradient(180deg, rgba(255, 255, 240, 0.95), rgba(245, 235, 210, 0.95));
+}
+
+/* -----------------------------------------------------------------
+   2️⃣  GLOBAL RESET / Base typography & layout
+   ----------------------------------------------------------------- */
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    height: 100%;
+    margin: 0;
+    font-family: 'Libre Baskerville', Garamond, Georgia, 'Times New Roman', serif;
+    background: linear-gradient(180deg, #f4eddc 0%, #efe6d6 100%);
+    color: var(--ink);
+}
+
+/* -----------------------------------------------------------------
+   3️⃣  Layout helpers
+   ----------------------------------------------------------------- */
+.container {
+    max-width: 980px;
+    margin: 28px auto;
+    padding: 20px;
+}
+
+/* -----------------------------------------------------------------
+   4️⃣  Header
+   ----------------------------------------------------------------- */
+.site-header {
+    padding: 22px 20px;
+    text-align: center;
+}
+
+.site-header h1 {
+    margin: 0 0 6px;
+    font-family: 'Cinzel', 'Times New Roman', serif;
+    font-weight: 700;
+    letter-spacing: 1px;
+    color: var(--wood);
+    font-size: 2.2rem;
+}
+
+/* -----------------------------------------------------------------
+   5️⃣  Lead paragraph (intro text)
+   ----------------------------------------------------------------- */
+.lead {
+    color: var(--muted);
+    margin: 0;
+    font-size: 0.95rem;
+}
+
+/* -----------------------------------------------------------------
+   6️⃣  Calculator card (the big parchment‑like box)
+   ----------------------------------------------------------------- */
+.calculator {
+    background: var(--card-bg);
+    border: 6px solid var(--paper-edge);
+    border-radius: 8px;
+    padding: 18px;
+    margin-top: 16px;
+    box-shadow: 0 10px 30px rgba(30, 20, 10, 0.12);
+    position: relative;
+    /* needed for the tiny edge‑stripe */
+}
+
+/* tiny parchment edge effect on top of the calculator card */
+.calculator::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 0;
+    height: 6px;
+    background: linear-gradient(90deg, rgba(0, 0, 0, 0.06), rgba(0, 0, 0, 0));
+    border-top-left-radius: 2px;
+    border-top-right-radius: 2px;
+    pointer-events: none;
+}
+
+/* -----------------------------------------------------------------
+   7️⃣  Recipe picker (category / recipe / amount)
+   ----------------------------------------------------------------- */
+.recipe-picker {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.recipe-picker label {
+    color: var(--muted);
+    min-width: 80px;
+    font-weight: 600;
+}
+
+.recipe-picker select,
+.recipe-picker input[type="number"] {
+    padding: 8px 10px;
+    border-radius: 6px;
+    border: 2px solid var(--paper-edge);
+    background: linear-gradient(180deg, #fffaf0, #f6ecd6);
+    color: var(--ink);
+    font-weight: 600;
+}
+
+/* the numeric amount input is a bit narrower */
+.recipe-picker input[type="number"] {
+    width: 72px;
+}
+
+/* note beneath the picker */
+.recipe-note {
+    color: var(--muted);
+    font-size: 0.85rem;
+    margin: 4px 0 0;
+}
+
+/* -----------------------------------------------------------------
+   8️⃣  Table for ingredient rows
+   ----------------------------------------------------------------- */
+.calc-table {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.96rem;
+}
+
+.calc-table thead th {
+    color: var(--wood);
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 2px solid var(--paper-edge);
+    background: linear-gradient(180deg, rgba(255, 250, 240, 0.9), rgba(250, 240, 220, 0.9));
+}
+
+.calc-table tbody td {
+    padding: 10px 12px;
+    border-bottom: 1px dashed rgba(80, 60, 40, 0.08);
+    vertical-align: middle;
+}
+
+/* -----------------------------------------------------------------
+   9️⃣  Input fields (shared between tables & forms)
+   ----------------------------------------------------------------- */
+input[type="text"],
+input[type="number"] {
+    width: 100%;
+    padding: 8px;
+    border-radius: 4px;
+    border: 1px solid rgba(80, 60, 40, 0.12);
+    background: transparent;
+    color: var(--ink);
+    outline: none;
+    font-family: inherit;
+}
+
+/* hide the inner spin buttons a little (makes the UI cleaner) */
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+    opacity: 0.6;
+}
+
+/* focus ring – a subtle gold glow */
+input:focus {
+    box-shadow: 0 0 0 4px rgba(200, 155, 58, 0.12);
+    border-color: rgba(200, 155, 58, 0.6);
+}
+
+/* -----------------------------------------------------------------
+   10️⃣  Totals (item total, grand total, fees)
+   ----------------------------------------------------------------- */
+.item-total {
+    text-align: right;
+    font-weight: 700;
+    color: var(--wood);
+    font-variant-numeric: tabular-nums;
+}
+
+.grand-label {
+    padding-right: 12px;
+    text-align: right;
+    font-weight: 800;
+    color: var(--muted);
+}
+
+#grand-total {
+    font-weight: 900;
+    text-align: right;
+    padding: 8px 12px;
+    color: var(--gold);
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.25);
+    font-variant-numeric: tabular-nums;
+}
+
+/* -----------------------------------------------------------------
+   11️⃣  Controls (reset button & summary)
+   ----------------------------------------------------------------- */
+.controls {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 6px;
+}
+
+#reset {
+    background: linear-gradient(180deg, var(--wood), #553219);
+    color: #fff;
+    padding: 10px 16px;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    box-shadow: 0 3px 0 #3e2b1b;
+}
+
+#reset:hover {
+    transform: translateY(-1px);
+}
+
+.summary label {
+    color: var(--muted);
+    font-weight: 600;
+}
+
+/* -----------------------------------------------------------------
+   12️⃣  Footer
+   ----------------------------------------------------------------- */
+.site-footer {
+    text-align: center;
+    color: var(--muted);
+    padding: 14px;
+}
+
+/* -----------------------------------------------------------------
+   13️⃣  RESPONSIVE tweak for the ingredient table (mobile)
+   ----------------------------------------------------------------- */
+@media (max-width: 640px) {
+    .calc-table thead {
+        display: none;
+    }
+
+    .calc-table,
+    tr,
+    td {
+        display: block;
+        width: 100%;
+    }
+
+    .calc-table tbody td {
+        display: flex;
+        justify-content: space-between;
+        padding: 10px 8px;
+    }
+
+    .controls {
+        flex-direction: column;
+        gap: 10px;
+        align-items: stretch;
+    }
+}
+
+/* -----------------------------------------------------------------
+   14️⃣  RECIPE‑FORM STYLING (the extra rules you previously kept in
+        a separate file).  They are placed **after** the base rules
+        so they can safely override where needed.
+   ----------------------------------------------------------------- */
+
+/* Recipe form container – looks like a parchment card */
+.recipe-form {
+    background: var(--card-bg);
+    border: 6px solid var(--paper-edge);
+    border-radius: 8px;
+    padding: 24px;
+    margin-top: 32px;
+    box-shadow: 0 10px 30px rgba(30, 20, 10, 0.12);
+}
+
+/* Header inside the form */
+.recipe-form h2 {
+    font-family: 'Cinzel', 'Times New Roman', serif;
+    color: var(--wood);
+    margin-top: 0;
+    margin-bottom: 24px;
+    font-size: 1.8rem;
+}
+
+/* Section titles inside the form */
+.recipe-form h3 {
+    color: var(--muted);
+    font-size: 1.2rem;
+    margin: 20px 0 16px;
+}
+
+/* Form groups (label + input/select) */
+.form-group {
+    margin-bottom: 16px;
+}
+
+.form-group label {
+    display: block;
+    color: var(--muted);
+    font-weight: 600;
+    margin-bottom: 8px;
+}
+
+.form-group input,
+.form-group select {
+    width: 100%;
+    padding: 10px;
+    border-radius: 6px;
+    border: 2px solid var(--paper-edge);
+    background: linear-gradient(180deg, #fffaf0, #f6ecd6);
+    color: var(--ink);
+    font-size: 1rem;
+}
+
+/* Ingredients container (slightly translucent background) */
+.ingredients-form {
+    background: rgba(255, 255, 255, 0.4);
+    border-radius: 6px;
+    padding: 16px;
+    margin-top: 24px;
+}
+
+/* Individual ingredient rows – use a CSS grid */
+.ingredient-entry {
+    display: grid;
+    grid-template-columns: 1fr auto auto;
+    gap: 12px;
+    margin-bottom: 12px;
+    align-items: center;
+}
+
+/* Inputs inside ingredient rows (share same look as form inputs) */
+.ingredient-entry input {
+    padding: 8px;
+    border-radius: 6px;
+    border: 2px solid var(--paper-edge);
+    background: linear-gradient(180deg, #fffaf0, #f6ecd6);
+    color: var(--ink);
+}
+
+.ingredient-entry .ingredient-name {
+    width: 100%;
+}
+
+.ingredient-entry .ingredient-qty {
+    width: 100px;
+}
+
+/* Remove‑ingredient button (red) */
+.remove-ingredient {
+    padding: 8px 12px;
+    background: #aa3333;
+    color: white;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 1.2rem;
+    line-height: 1;
+}
+
+.remove-ingredient:hover {
+    background: #cc4444;
+}
+
+/* Add‑ingredient button (gold) */
+#add-ingredient {
+    background: var(--gold);
+    color: white;
+    border: none;
+    padding: 8px 16px;
+    border-radius: 4px;
+    cursor: pointer;
+    margin-top: 8px;
+    font-weight: 600;
+}
+
+#add-ingredient:hover {
+    background: #d9ab4a;
+}
+
+/* Form actions – Save / Cancel */
+.form-actions {
+    margin-top: 24px;
+    display: flex;
+    gap: 12px;
+    justify-content: flex-end;
+}
+
+.form-actions button {
+    padding: 10px 20px;
+    border-radius: 6px;
+    border: none;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.form-actions button[type="submit"] {
+    background: var(--gold);
+    color: white;
+}
+
+.form-actions button[type="submit"]:hover {
+    background: #d9ab4a;
+}
+
+#cancel-recipe {
+    background: #666;
+    color: white;
+}
+
+#cancel-recipe:hover {
+    background: #777;
+}
+
+/* Primary button style – used for Add Resource / Save Resources / Save Recipes */
+.button-primary {
+    background: var(--gold);
+    /* Use the gold color */
+    color: #fff;
+    border: none;
+    padding: 0.5rem 1rem;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.95rem;
+}
+
+.button-primary:hover {
+    background: #d9ab4a;
+    /* Darker shade of gold for hover */
+}
+
+
+/* Ensure the admin start/stop buttons match the same look */
+.admin-btn {
+    background: var(--wood);
+    /* Use the wood color */
+    color: #fff;
+    border: none;
+    padding: 0.4rem 0.8rem;
+    border-radius: 4px;
+    cursor: pointer;
+}
+
+.admin-btn:hover {
+    background: #553219;
+    /* Darker shade of wood for hover */
+}
