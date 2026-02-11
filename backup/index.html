@@ -2,92 +2,82 @@
 <html lang="en">
 
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width,initial-scale=1.0">
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Crafting Calculator</title>
-    <link rel="stylesheet" href="styles.css" type="text/css">
+    <link rel="stylesheet" href="styles.css" type="text/css" />
 
-    <!-- Pax Dei‑like fonts (fallback to serif if offline) -->
+    <!-- Pax Dei-like fonts -->
     <link
         href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;700&family=Libre+Baskerville:ital,wght@0,400;0,700;1,400&display=swap"
-        rel="stylesheet">
+        rel="stylesheet" />
 
-    <!-- The script that now talks to Vercel KV -->
-    <script defer src="index.js"></script>
+    <script defer src="index.js" type="module"></script>
 </head>
 
 <body>
     <header class="site-header">
         <h1>Crafting Calculator</h1>
-
-        <!-- The sign‑in button is no longer needed, but you can keep it hidden if you like -->
-        <!-- <button id="gdrive-signin" style="display:none;">Sign in with Google</button> -->
-        <!-- <span id="gdrive-status" style="margin-left:1rem;"></span> -->
-
         <p class="lead">
-            Start by selecting the category first, then select a recipe from the recipe list.
-            Afterwards, input the resource cost for the gathered resources and their stack size.
+            Select a category, then a recipe. Enter resource costs and stack sizes.
+            Totals update automatically.
         </p>
     </header>
 
     <main class="container">
-        <!-- ==============================================================
-         1️⃣  Recipe picker (Category → Recipe → Amount)
-         ============================================================== -->
         <section class="calculator">
+            <!-- Recipe picker -->
             <div class="recipe-picker">
-                <label for="category-select">Category</label>
-                <select id="category-select">
-                    <option value="">— Select category —</option>
-                    <option value="alchemy">Alchemy</option>
-                    <option value="armorsmithing">Armorsmithing</option>
-                    <option value="baking">Baking</option>
-                    <option value="blacksmithing">Blacksmithing</option>
-                    <option value="builder">Builder</option>
-                    <option value="charcuterie">Charcuterie</option>
-                    <option value="cooking">Cooking</option>
-                    <option value="carpentry">Carpentry</option>
-                    <option value="fletching">Fletching</option>
-                    <option value="jewelcrafting">Jewelcrafting</option>
-                    <option value="leatherworking">Leatherworking</option>
-                    <option value="tailoring">Tailoring</option>
-                    <option value="brewing">Brewing</option>
-                    <option value="winemaking_and_brewing">Winemaking &amp; Brewing</option>
-                </select>
+                <div class="picker-row">
+                    <div class="picker-item">
+                        <label for="category-select">Category</label>
+                        <select id="category-select">
+                            <option value="">— Select category —</option>
+                        </select>
+                    </div>
 
-                <label for="recipe-select">Load Recipe</label>
-                <select id="recipe-select">
-                    <option value="">— Select a recipe —</option>
-                </select>
+                    <div class="picker-item">
+                        <label for="recipe-select">Load Recipe</label>
+                        <select id="recipe-select">
+                            <option value="">— Select a recipe —</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="picker-row">
+                    <div class="picker-item">
+                        <label for="recipe-count">Amount</label>
+                        <input id="recipe-count" type="number" min="1" step="1" value="1"
+                            aria-label="Amount to craft" />
+                    </div>
 
-                <label for="recipe-count">Amount</label>
-                <input id="recipe-count" type="number" min="1" step="1" value="1" aria-label="Amount to craft">
+                    <div class="picker-item">
+                        <label for="units-created">Units Created</label>
+                        <input id="units-created" type="number" min="1" step="1" value="1"
+                            aria-label="Units created per craft" />
+                    </div>
+                </div>
 
-                <p class="recipe-note">Choose a recipe and an amount to auto‑fill required ingredients.</p>
             </div>
 
-            <!-- ----------------------------------------------------------- -->
-            <!-- 2️⃣  Ingredient table (8 rows)                               -->
-            <!-- ----------------------------------------------------------- -->
+            <p class="recipe-note">
+                Choose a recipe and an amount to auto-fill required ingredients (up to 8).
+            </p>
+            </div>
+
+            <!-- Ingredient table -->
             <table class="calc-table" aria-label="Crafting ingredients table">
                 <thead>
                     <tr>
-                        <th style="width:45%">Ingredient</th>
-                        <th style="width:18%">Unit Cost</th>
-                        <th style="width:18%">Quantity</th>
-                        <th style="width:19%">Item Total</th>
+                        <th style="width: 45%">Ingredient</th>
+                        <th style="width: 18%">Unit Cost</th>
+                        <th style="width: 18%">Quantity</th>
+                        <th style="width: 19%">Item Total</th>
                     </tr>
                 </thead>
                 <tbody>
-                    <!-- eight empty rows – filled by JS -->
-                    <tr class="row">
-                        <td><input class="name" type="text" placeholder="Ingredient name"></td>
-                        <td><input class="unit-cost" type="number" min="0" step="0.01" placeholder="0.00"></td>
-                        <td><input class="qty" type="number" min="0" step="1" placeholder="0"></td>
-                        <td class="item-total">0.00</td>
-                    </tr>
-                    <!-- (repeat 7 more times – copy‑paste from your original) -->
+                    <!-- JS will dynamically generate 8 rows -->
                 </tbody>
+
                 <tfoot>
                     <tr>
                         <td colspan="3" class="grand-label">Grand Total (no fee)</td>
@@ -100,14 +90,11 @@
                 </tfoot>
             </table>
 
-            <!-- ----------------------------------------------------------- -->
-            <!-- 3️⃣  NEW – Resource‑price editor form                         -->
-            <!-- ----------------------------------------------------------- -->
+            <!-- Resource-price editor -->
             <section class="resource-prices">
                 <h2>Resource Prices</h2>
                 <p class="lead">
-                    Add raw resources, set stack size (default 100) and gold per full stack.
-                    The calculator stores these values for later use.
+                    Add raw resources here, set stack size and cost. Used to compute recipe values.
                 </p>
 
                 <table id="resource-table" aria-label="Resource price editor">
@@ -119,83 +106,22 @@
                             <th>Remove</th>
                         </tr>
                     </thead>
-                    <tbody>
-                        <!-- one blank row created by JS on load -->
-                    </tbody>
+                    <tbody></tbody>
                 </table>
 
                 <div class="resource-controls">
                     <button type="button" id="add-resource">Add Resource</button>
-                    <button type="button" id="save-resources">Save resources</button>
                 </div>
             </section>
 
-            <!-- ----------------------------------------------------------- -->
-            <!-- 4️⃣  Controls (reset button & summary)                      -->
-            <!-- ----------------------------------------------------------- -->
+            <!-- Controls -->
             <div class="controls">
                 <button id="reset">Reset</button>
                 <div class="summary">
                     <label>Total Items: <span id="total-items">0</span></label>
-                    <label style="margin-left:1rem;">Total Gold: <span id="total-gold">0.00</span></label>
+                    <label style="margin-left: 1rem">Total Gold: <span id="total-gold">0.00</span></label>
                 </div>
             </div>
-        </section>
-
-        <!-- ==============================================================
-         5️⃣  Add‑New‑Recipe form (unchanged)
-         ============================================================== -->
-        <section class="recipe-form">
-            <h2>Add New Recipe</h2>
-            <form id="new-recipe-form">
-                <div class="form-group">
-                    <label for="recipe-name">Recipe Name:</label>
-                    <input type="text" id="recipe-name" required>
-                </div>
-
-                <div class="form-group">
-                    <label for="recipe-category">Category:</label>
-                    <select id="recipe-category" required>
-                        <option value="">Select category...</option>
-                        <option value="weaponsmithing">Weaponsmithing</option>
-                        <option value="armorsmithing">Armorsmithing</option>
-                        <option value="alchemy">Alchemy</option>
-                        <option value="cooking">Cooking</option>
-                        <option value="carpentry">Carpentry</option>
-                        <option value="tailoring">Tailoring</option>
-                        <option value="jewelcrafting">Jewelcrafting</option>
-                        <option value="blacksmithing">Blacksmithing</option>
-                        <option value="leatherworking">Leatherworking</option>
-                        <option value="baking">Baking</option>
-                        <option value="charcuterie">Charcuterie</option>
-                        <option value="fletching">Fletching</option>
-                        <option value="brewing">Brewing</option>
-                        <option value="winemaking_and_brewing">Winemaking &amp; Brewing</option>
-                    </select>
-                </div>
-
-                <div class="form-group">
-                    <label for="recipe-produces">Produces Amount:</label>
-                    <input type="number" id="recipe-produces" value="1" min="1" required>
-                </div>
-
-                <div class="ingredients-form">
-                    <h3>Ingredients</h3>
-                    <div id="ingredients-list">
-                        <div class="ingredient-entry">
-                            <input type="text" class="ingredient-name" placeholder="Ingredient name" required>
-                            <input type="number" class="ingredient-qty" placeholder="Quantity" min="1" required>
-                            <button type="button" class="remove-ingredient" title="Remove ingredient">×</button>
-                        </div>
-                    </div>
-                    <button type="button" id="add-ingredient">Add Ingredient</button>
-                </div>
-
-                <div class="form-actions">
-                    <button type="submit">Save Recipe</button>
-                    <button type="button" id="cancel-recipe">Cancel</button>
-                </div>
-            </form>
         </section>
     </main>
 

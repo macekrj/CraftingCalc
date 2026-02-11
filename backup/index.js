@@ -1,689 +1,334 @@
-/* ------------------------------------------------------------------
-   Pax Dei Crafting Calculator (v3.0) – Vercel version
-   – Loads recipes.json / resource‑prices.json (static fallback)
-   – Persists changes via Vercel Serverless Functions + KV store
-   ------------------------------------------------------------------ */
+// index.js
 
-document.addEventListener('DOMContentLoaded', () => {
-    /* --------------------------------------------------------------
-       UI references
-       -------------------------------------------------------------- */
-    const unitInputs = Array.from(document.querySelectorAll('.unit-cost'));
-    const qtyInputs = Array.from(document.querySelectorAll('.qty'));
-    const resetBtn = document.getElementById('reset');
-    const grandTotalEl = document.getElementById('grand-total');
-    const totalItemsEl = document.getElementById('total-items');
-    const totalGoldEl = document.getElementById('total-gold');
+let recipes = {};
+let selectedRecipe = null;
+let rawResources = {}; // raw resources keyed by name
 
-    const recipeSelect = document.getElementById('recipe-select');
-    const recipeCountInput = document.getElementById('recipe-count');
-    const categorySelect = document.getElementById('category-select');
+// DOM elements
+const categorySelect = document.getElementById("category-select");
+const recipeSelect = document.getElementById("recipe-select");
+const recipeCountInput = document.getElementById("recipe-count");
+const unitsCreatedInput = document.getElementById("units-created");
+const resourceTableBody = document.querySelector("#resource-table tbody");
+const calcTableBody = document.querySelector(".calc-table tbody");
+const grandTotalEl = document.getElementById("grand-total");
+const listingFeeEl = document.getElementById("listing-fee");
+const totalItemsEl = document.getElementById("total-items");
+const totalGoldEl = document.getElementById("total-gold");
+const addResourceBtn = document.getElementById("add-resource");
+const resetBtn = document.getElementById("reset");
 
-    // Resource‑price editor UI
-    const resourceTableBody = document.querySelector('#resource-table tbody');
+let categoryTS = null;
+let recipeTS = null;
 
-    // New‑recipe form UI
-    const newRecipeForm = document.getElementById('new-recipe-form');
-    const addIngredientBtn = document.getElementById('add-ingredient');
-    const ingredientsList = document.getElementById('ingredients-list');
-    const cancelRecipeBtn = document.getElementById('cancel-recipe');
-
-    /* --------------------------------------------------------------
-       Global data containers
-       -------------------------------------------------------------- */
-    const RECIPES = {};               // flat map: recipeId → recipe object
-    let ALL_RECIPES = {};             // whole JSON tree (category → array)
-
-    // Resource‑price data: name → { stackSize, cost }
-    const RESOURCE_PRICES = {};
-
-    /* --------------------------------------------------------------
-       Utility helpers
-       -------------------------------------------------------------- */
-    const slugify = s => s.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-    const capitalize = s => s.charAt(0).toUpperCase() + s.slice(1);
-    const parseNum = v => {
-        const n = Number(v);
-        return Number.isFinite(n) && n > 0 ? n : 0;
-    };
-
-    /* --------------------------------------------------------------
-       1️⃣  Core helpers – gather‑only detection, recursion, cost
-       -------------------------------------------------------------- */
-    function isGatherable(name) {
-        const slug = slugify(name);
-        return !(slug in RECIPES);
-    }
-
-    function goldPerItem(name) {
-        const entry = RESOURCE_PRICES[name];
-        if (!entry) return 0;
-        const stackSize = Number(entry.stackSize) ||
-            (isGatherable(name) ? 100 : 1);
-        const stackCost = Number(entry.cost) || 0;
-        return stackCost / stackSize;
-    }
-
-    function computeRecipeCost(recipeId, amount = 1) {
-        const rec = RECIPES[recipeId];
-        if (!rec) return 0;
-
-        const multiplier = amount / rec.produces;
-        let total = 0;
-
-        rec.ingredients.forEach(ing => {
-            const qty = (Number(ing.qty) || 0) * multiplier;
-            const ingName = ing.name.trim();
-            if (!ingName) return;
-
-            const subId = slugify(ingName);
-            if (RECIPES[subId]) {
-                total += computeRecipeCost(subId, qty);
-            } else {
-                total += goldPerItem(ingName) * qty;
-            }
-        });
-        return total;
-    }
-
-    // --------------------------------------------------------------
-    // Helpers that collect raw leaves / all ingredient names
-    // --------------------------------------------------------------
-    function collectRawResourcesFromRecipe(recipeId, acc = new Set()) {
-        const rec = RECIPES[recipeId];
-        if (!rec) return acc;
-        rec.ingredients.forEach(ing => {
-            const name = ing.name?.trim();
-            if (!name) return;
-            const subId = slugify(name);
-            if (RECIPES[subId]) collectRawResourcesFromRecipe(subId, acc);
-            else acc.add(name);
-        });
-        return acc;
-    }
-
-    function collectAllIngredientNames(recipeId, acc = new Set()) {
-        const rec = RECIPES[recipeId];
-        if (!rec) return acc;
-        rec.ingredients.forEach(ing => {
-            const name = ing.name?.trim();
-            if (!name) return;
-            acc.add(name);
-            const subId = slugify(name);
-            if (RECIPES[subId]) collectAllIngredientNames(subId, acc);
-        });
-        return acc;
-    }
-
-    // --------------------------------------------------------------
-    // Refresh derived costs for sub‑recipes
-    // --------------------------------------------------------------
-    let currentRecipeId = null;
-
-    function refreshDerivedRecipePrices() {
-        if (!currentRecipeId) return;
-        const needed = collectAllIngredientNames(currentRecipeId);
-        needed.forEach(name => {
-            const subId = slugify(name);
-            if (RECIPES[subId]) {
-                const cost = computeRecipeCost(subId, 1);
-                RESOURCE_PRICES[name] = { stackSize: 1, cost };
-            }
+// =====================
+// Initialize Tom Select for search dropdowns
+// =====================
+function initTomSelect() {
+    if (!categoryTS) {
+        categoryTS = new TomSelect("#category-select", {
+            create: false,
+            sortField: { field: "text", direction: "asc" },
+            placeholder: "Search or select a category..."
         });
     }
-
-    // --------------------------------------------------------------
-    // Build / rebuild the resource‑price table (limited to a recipe)
-    // --------------------------------------------------------------
-    function rebuildResourceTable(onlyNames = null) {
-        resourceTableBody.innerHTML = '';
-
-        const keys = onlyNames
-            ? Array.from(onlyNames).filter(k => RESOURCE_PRICES[k])
-            : Object.keys(RESOURCE_PRICES);
-
-        if (keys.length === 0) {
-            resourceTableBody.appendChild(createResourceRow());
-            return;
-        }
-
-        keys.sort().forEach(name => {
-            const { stackSize = isGatherable(name) ? 100 : 1, cost = 0 } = RESOURCE_PRICES[name];
-            resourceTableBody.appendChild(createResourceRow(name, stackSize, cost));
+    if (!recipeTS) {
+        recipeTS = new TomSelect("#recipe-select", {
+            create: false,
+            sortField: { field: "text", direction: "asc" },
+            placeholder: "Search or select a recipe..."
         });
     }
+}
 
-    /**
-     * Sync the price table to the currently‑selected recipe.
-     */
-    function syncResourceTableToRecipe(recipeId) {
-        // 1️⃣ raw leaves
-        const rawSet = collectRawResourcesFromRecipe(recipeId);
-        rawSet.forEach(name => {
-            if (!RESOURCE_PRICES[name]) {
-                RESOURCE_PRICES[name] = { stackSize: 100, cost: 0 };
-            }
-        });
-
-        // 2️⃣ all ingredient names (raw + sub‑recipes)
-        const allNames = collectAllIngredientNames(recipeId);
-        allNames.forEach(name => {
-            if (!RESOURCE_PRICES[name]) {
-                RESOURCE_PRICES[name] = {
-                    stackSize: isGatherable(name) ? 100 : 1,
-                    cost: 0
-                };
-            }
-        });
-
-        // 3️⃣ recompute derived sub‑recipe costs **before** UI rebuild
-        currentRecipeId = recipeId;
-        refreshDerivedRecipePrices();
-
-        // 4️⃣ rebuild UI limited to this recipe’s names
-        rebuildResourceTable(allNames);
+// =====================
+// Load recipes JSON
+// =====================
+async function loadRecipes() {
+    try {
+        const res = await fetch("recipes.json");
+        recipes = await res.json();
+        populateCategorySelect();
+        initIngredientTable();
+        initTomSelect();
+    } catch (err) {
+        console.error("Failed to load recipes.json:", err);
     }
+}
 
-    // --------------------------------------------------------------
-    // Row creator for the resource‑price editor (keeps map in sync)
-    // --------------------------------------------------------------
-    function createResourceRow(name = '', stack = 100, gold = 0) {
-        const tr = document.createElement('tr');
-
-        // Name
-        const tdName = document.createElement('td');
-        const nameInp = document.createElement('input');
-        nameInp.type = 'text';
-        nameInp.value = name;
-        nameInp.required = true;
-        tdName.appendChild(nameInp);
-        tr.appendChild(tdName);
-
-        // Stack size
-        const tdStack = document.createElement('td');
-        const stackInp = document.createElement('input');
-        stackInp.type = 'number';
-        stackInp.min = '1';
-        stackInp.value = stack;
-        tdStack.appendChild(stackInp);
-        tr.appendChild(tdStack);
-
-        // Gold per stack
-        const tdGold = document.createElement('td');
-        const goldInp = document.createElement('input');
-        goldInp.type = 'number';
-        goldInp.min = '0';
-        goldInp.step = '0.01';
-        goldInp.value = gold;
-        tdGold.appendChild(goldInp);
-        tr.appendChild(tdGold);
-
-        // Remove button
-        const tdRemove = document.createElement('td');
-        const rmBtn = document.createElement('button');
-        rmBtn.type = 'button';
-        rmBtn.textContent = '✕';
-        rmBtn.title = 'Remove this resource';
-        rmBtn.addEventListener('click', () => {
-            const enteredName = nameInp.value.trim();
-            tr.remove();
-            if (enteredName && RESOURCE_PRICES[enteredName]) {
-                delete RESOURCE_PRICES[enteredName];
-                persistResourcePrices();
-                refreshDerivedRecipePrices();
-                syncIngredientUnitCosts();
-                updateAll();
-            }
-        });
-        tdRemove.appendChild(rmBtn);
-        tr.appendChild(tdRemove);
-
-        // Keep the map in sync when any field changes
-        let changeTimer;
-        const onChange = () => {
-            clearTimeout(changeTimer);
-            changeTimer = setTimeout(() => {
-                const enteredName = nameInp.value.trim();
-                if (!enteredName) return;
-
-                const stackRaw = stackInp.value.trim();
-                const goldRaw = goldInp.value.trim();
-
-                const stackVal = stackRaw
-                    ? parseInt(stackRaw, 10)
-                    : (isGatherable(enteredName) ? 100 : 1);
-                const goldVal = goldRaw ? parseFloat(goldRaw) : 0;
-
-                RESOURCE_PRICES[enteredName] = { stackSize: stackVal, cost: goldVal };
-                persistResourcePrices();
-                refreshDerivedRecipePrices();
-                syncIngredientUnitCosts();
-                updateAll();
-            }, 250);
-        };
-        nameInp.addEventListener('input', onChange);
-        stackInp.addEventListener('input', onChange);
-        goldInp.addEventListener('input', onChange);
-
-        return tr;
-    }
-
-    // --------------------------------------------------------------
-    // Load static JSON files (fallback if KV is empty)
-    // --------------------------------------------------------------
-    async function loadStaticRecipes() {
-        try {
-            const resp = await fetch('recipes.json');
-            if (!resp.ok) throw new Error('could not fetch');
-            const data = await resp.json();
-            ALL_RECIPES = data;
-            console.log('📦 recipes.json loaded (static fallback)');
-            populateCategorySelect();
-        } catch (e) {
-            console.error('❌ Could not load static recipes.json', e);
-        }
-    }
-
-    async function loadStaticResources() {
-        try {
-            const resp = await fetch('resource-prices.json');
-            if (!resp.ok) throw new Error('no file');
-            const data = await resp.json();
-            Object.assign(RESOURCE_PRICES, data);
-            console.log('💰 resource‑prices.json loaded (static fallback)');
-        } catch (e) {
-            console.log('ℹ️ No static resource‑prices.json – starting empty');
-        }
-    }
-
-    // --------------------------------------------------------------
-    // Populate category / recipe dropdowns
-    // --------------------------------------------------------------
-    function populateCategorySelect() {
-        const placeholder = '<option value="">— Select category —</option>';
-        const opts = Object.keys(ALL_RECIPES)
-            .sort()
-            .map(cat => `<option value="${cat}">${capitalize(cat)}</option>`)
-            .join('');
-        categorySelect.innerHTML = placeholder + opts;
-    }
-
-    function populateRecipeSelect() {
-        const cat = categorySelect.value;
-        const placeholder = '<option value="">— Select a recipe —</option>';
-        if (!cat) { recipeSelect.innerHTML = placeholder; return; }
-
-        const recipesInCat = ALL_RECIPES[cat] || [];
-
-        // reset flat map
-        Object.keys(RECIPES).forEach(k => delete RECIPES[k]);
-        recipesInCat.forEach(r => {
-            const id = r.id || slugify(r.name);
-            RECIPES[id] = {
-                name: r.name,
-                ingredients: (r.ingredients || []).slice(0, 8),
-                produces: Number(r.produces) || 1,
-                notes: r.notes || '',
-                category: cat
-            };
-        });
-
-        const opts = Object.entries(RECIPES)
-            .sort(([, a], [, b]) => a.name.localeCompare(b.name))
-            .map(([id, rec]) => `<option value="${id}">${rec.name}</option>`)
-            .join('');
-        recipeSelect.innerHTML = placeholder + opts;
-    }
-
-    // --------------------------------------------------------------
-    // Load a recipe into the ingredient table (price table first!)
-    // --------------------------------------------------------------
-    function loadRecipe(recipeId, amount = 1) {
-        const rows = Array.from(document.querySelectorAll('tbody .row'));
-
-        // clear rows
-        rows.forEach(r => {
-            r.querySelector('.name').value = '';
-            r.querySelector('.unit-cost').value = '';
-            r.querySelector('.qty').value = '';
-            r.querySelector('.item-total').textContent = '0.00';
-        });
-
-        const rec = RECIPES[recipeId];
-        if (!rec) { updateAll(); return; }
-
-        // Build price table with derived sub‑recipe costs first
-        syncResourceTableToRecipe(recipeId);
-
-        // Fill ingredient rows – unit‑cost now already contains derived values
-        const multiplier = Number(amount) / rec.produces;
-        rec.ingredients.slice(0, 8).forEach((ing, i) => {
-            const row = rows[i];
-            const name = ing.name?.trim() ?? '';
-            row.querySelector('.name').value = name;
-
-            if (name && RESOURCE_PRICES[name]) {
-                const unit = goldPerItem(name);
-                row.querySelector('.unit-cost').value = unit.toFixed(4);
-            }
-
-            const baseQty = Number(ing.qty) || 0;
-            row.querySelector('.qty').value = (baseQty * multiplier).toFixed(2);
-        });
-
-        updateAll();
-    }
-
-    // --------------------------------------------------------------
-    // Re‑calculate totals
-    // --------------------------------------------------------------
-    function updateAll() {
-        const rows = Array.from(document.querySelectorAll('tbody .row'));
-
-        let rawGrandSum = 0;
-        let totalItems = 0;
-
-        rows.forEach(r => {
-            const unitCost = parseNum(r.querySelector('.unit-cost').value);
-            const qty = parseNum(r.querySelector('.qty').value);
-            const subtotal = unitCost * qty;
-            r.querySelector('.item-total').textContent = subtotal.toFixed(2);
-            rawGrandSum += subtotal;
-            totalItems += qty;
-        });
-
-        const displayGrand = rawGrandSum;
-        grandTotalEl.textContent = displayGrand.toFixed(2);
-
-        const roundedForFee = Math.ceil(displayGrand);
-        const listingFee = Math.ceil(roundedForFee / 20);
-        const feeEl = document.getElementById('listing-fee');
-        if (feeEl) feeEl.textContent = listingFee.toFixed(2);
-
-        totalItemsEl.textContent = totalItems;
-        const selectedId = recipeSelect.value;
-        const amountWanted = Number(recipeCountInput.value) || 1;
-        const recursiveGold = selectedId ? computeRecipeCost(selectedId, amountWanted) : 0;
-        totalGoldEl.textContent = recursiveGold.toFixed(2);
-    }
-
-    // --------------------------------------------------------------
-    // Sync unit‑cost column when any resource price changes
-    // --------------------------------------------------------------
-    function syncIngredientUnitCosts() {
-        const rows = Array.from(document.querySelectorAll('tbody .row'));
-        rows.forEach(r => {
-            const name = r.querySelector('.name').value.trim();
-            if (!name) return;
-            if (RESOURCE_PRICES[name]) {
-                const unit = goldPerItem(name);
-                r.querySelector('.unit-cost').value = unit.toFixed(4);
-            } else {
-                r.querySelector('.unit-cost').value = '';
-            }
-        });
-    }
-
-    // --------------------------------------------------------------
-    //  SAVE HELPERS – POST to Vercel serverless endpoints
-    // --------------------------------------------------------------
-    async function saveRecipesToServer() {
-        try {
-            const resp = await fetch('/api/save-recipes', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(ALL_RECIPES)
-            });
-            const json = await resp.json();
-            if (json.success) console.log('✅ recipes saved via KV');
-            else console.error('❌ Server rejected recipes', json);
-        } catch (e) {
-            console.error('❌ Failed to POST recipes', e);
-        }
-    }
-
-    async function saveResourcesToServer() {
-        try {
-            const resp = await fetch('/api/save-resources', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(RESOURCE_PRICES)
-            });
-            const json = await resp.json();
-            if (json.success) console.log('✅ resources saved via KV');
-            else console.error('❌ Server rejected resources', json);
-        } catch (e) {
-            console.error('❌ Failed to POST resources', e);
-        }
-    }
-
-    // --------------------------------------------------------------
-    // Add “Save” buttons under the resource table
-    // --------------------------------------------------------------
-    const afterElement = document.querySelector('.resource-controls') || document.body;
-    const saveDiv = document.createElement('div');
-    saveDiv.style.marginTop = '0.5rem';
-    saveDiv.innerHTML = `
-        <button type="button" id="save-recipes">Save recipes</button>
-        <button type="button" id="save-resources" style="margin-left:0.5rem;">
-            Save resources
-        </button>`;
-    afterElement.appendChild(saveDiv);
-    document.getElementById('save-recipes')
-        .addEventListener('click', saveRecipesToServer);
-    document.getElementById('save-resources')
-        .addEventListener('click', saveResourcesToServer);
-
-    // --------------------------------------------------------------
-    // UI wiring for selectors
-    // --------------------------------------------------------------
-    categorySelect.addEventListener('change', () => {
-        recipeSelect.value = '';
-        populateRecipeSelect();
+// =====================
+// Populate Category Dropdown
+// =====================
+function populateCategorySelect() {
+    categorySelect.innerHTML = `<option value="">— Select a category —</option>`;
+    Object.keys(recipes).forEach(cat => {
+        const option = document.createElement("option");
+        option.value = cat;
+        option.textContent = cat;
+        categorySelect.appendChild(option);
     });
+    if (categoryTS) categoryTS.refreshOptions(false);
+}
 
-    recipeSelect.addEventListener('change', e => {
-        const amt = Number(recipeCountInput.value) || 1;
-        loadRecipe(e.target.value, amt);
+// =====================
+// Populate Recipe Dropdown
+// =====================
+function populateRecipeSelect() {
+    recipeSelect.innerHTML = `<option value="">— Select a recipe —</option>`;
+    const cat = categorySelect.value;
+    if (!cat || !recipes[cat]) return;
+    recipes[cat].forEach(recipe => {
+        const option = document.createElement("option");
+        option.value = recipe.name;
+        option.textContent = recipe.name;
+        recipeSelect.appendChild(option);
     });
+    if (recipeTS) recipeTS.refreshOptions(false);
+}
 
-    recipeCountInput.addEventListener('input', e => {
-        const key = recipeSelect.value;
-        const amt = Number(e.target.value) || 1;
-        loadRecipe(key, amt);
-    });
-
-    // live‑total listeners
-    unitInputs.forEach(i => i.addEventListener('input', updateAll));
-    qtyInputs.forEach(i => i.addEventListener('input', updateAll));
-
-    // Reset button – clears ingredient rows but keeps prices
-    resetBtn.addEventListener('click', e => {
-        e.preventDefault();
-        document.querySelectorAll('.name').forEach(inp => inp.value = '');
-        document.querySelectorAll('.unit-cost').forEach(inp => inp.value = '');
-        document.querySelectorAll('.qty').forEach(inp => inp.value = '');
-        document.querySelectorAll('.item-total').forEach(el => el.textContent = '0.00');
-        grandTotalEl.textContent = '0.00';
-        totalItemsEl.textContent = '0';
-        totalGoldEl.textContent = '0.00';
-        recipeSelect.value = '';
-        recipeCountInput.value = '1';
-        resourceTableBody.innerHTML = '';
-        resourceTableBody.appendChild(createResourceRow());
-    });
-
-    // --------------------------------------------------------------
-    // ADD‑NEW‑RECIPE FORM (saves locally and to server)
-    // --------------------------------------------------------------
-    function createIngredientEntry() {
-        const div = document.createElement('div');
-        div.className = 'ingredient-entry';
-        div.innerHTML = `
-            <input type="text" class="ingredient-name" placeholder="Ingredient name" required>
-            <input type="number" class="ingredient-qty" placeholder="Quantity" min="1" required>
-            <button type="button" class="remove-ingredient" title="Remove ingredient">×</button>
+// =====================
+// Initialize Ingredient Table (8 rows)
+// =====================
+function initIngredientTable() {
+    calcTableBody.innerHTML = "";
+    for (let i = 0; i < 8; i++) {
+        const tr = document.createElement("tr");
+        tr.classList.add("row");
+        tr.innerHTML = `
+            <td><input class="name" type="text" placeholder="Ingredient name"></td>
+            <td><input class="unit-cost" type="number" min="0" step="0.01" placeholder="0.00"></td>
+            <td><input class="qty" type="number" min="0" step="1" placeholder="0"></td>
+            <td class="item-total">0.00</td>
         `;
-        return div;
+        calcTableBody.appendChild(tr);
     }
+}
 
-    function clearRecipeForm() {
-        newRecipeForm.reset();
-        ingredientsList.innerHTML = '';
-        ingredientsList.appendChild(createIngredientEntry());
+// =====================
+// Find recipe by name
+// =====================
+function findRecipeByName(name) {
+    for (const cat in recipes) {
+        const rec = recipes[cat].find(r => r.name === name);
+        if (rec) return rec;
     }
+    return null;
+}
 
-    addIngredientBtn.addEventListener('click', () => {
-        if (ingredientsList.children.length < 8) {
-            ingredientsList.appendChild(createIngredientEntry());
+// =====================
+// Extract base resources recursively
+// =====================
+function extractBaseResources(recipe, multiplier = 1) {
+    for (const [name, qty] of Object.entries(recipe.ingredients)) {
+        if (!name || qty == null) continue;
+
+        const subRecipe = findRecipeByName(name);
+        if (subRecipe) {
+            extractBaseResources(subRecipe, multiplier * qty / (subRecipe.produces || 1));
         } else {
-            console.warn('Maximum of 8 ingredients allowed');
+            if (!rawResources[name]) rawResources[name] = { stackSize: 1, cost: 0 };
+            rawResources[name].totalQty = (rawResources[name].totalQty || 0) + qty * multiplier;
+        }
+    }
+}
+
+// =====================
+// Recursive ingredient cost
+// =====================
+function getIngredientCost(name, qty) {
+    if (!name || qty <= 0) return 0;
+
+    if (rawResources[name]) {
+        const { stackSize, cost } = rawResources[name];
+        const unitCost = cost / stackSize;
+        return unitCost * qty;
+    }
+
+    const subRecipe = findRecipeByName(name);
+    if (subRecipe) {
+        const unitsMade = subRecipe.produces || 1;
+        let totalCost = 0;
+        for (const [ing, count] of Object.entries(subRecipe.ingredients)) {
+            totalCost += getIngredientCost(ing, count);
+        }
+        return (totalCost / unitsMade) * qty;
+    }
+
+    return 0;
+}
+
+// =====================
+// Populate Ingredient Table
+// =====================
+function populateIngredientTable(recipe, count = 1) {
+    const rows = calcTableBody.querySelectorAll(".row");
+    const ingredients = Object.entries(recipe.ingredients);
+
+    rows.forEach((row, i) => {
+        const nameInput = row.querySelector(".name");
+        const qtyInput = row.querySelector(".qty");
+        const unitCostInput = row.querySelector(".unit-cost");
+        const itemTotalEl = row.querySelector(".item-total");
+
+        if (i < ingredients.length) {
+            const [name, qty] = ingredients[i];
+            const adjustedQty = qty * count;
+            const totalCost = getIngredientCost(name, adjustedQty);
+            const costPerUnit = totalCost / adjustedQty;
+
+            nameInput.value = name;
+            qtyInput.value = adjustedQty;
+            unitCostInput.value = costPerUnit.toFixed(2);
+            itemTotalEl.textContent = (costPerUnit * adjustedQty).toFixed(2);
+        } else {
+            nameInput.value = "";
+            qtyInput.value = "";
+            unitCostInput.value = "";
+            itemTotalEl.textContent = "0.00";
         }
     });
 
-    ingredientsList.addEventListener('click', e => {
-        if (e.target.classList.contains('remove-ingredient')) {
-            if (ingredientsList.children.length > 1) {
-                e.target.closest('.ingredient-entry').remove();
-            } else {
-                console.warn('A recipe must have at least one ingredient');
-            }
-        }
+    updateTotals();
+}
+
+// =====================
+// Render Resource Table
+// =====================
+function renderResourceTable() {
+    const oldResources = {};
+    resourceTableBody.querySelectorAll("tr").forEach(tr => {
+        const name = tr.querySelector(".res-name").value.trim();
+        if (name) oldResources[name] = {
+            stackSize: parseFloat(tr.querySelector(".res-stack").value) || 1,
+            cost: parseFloat(tr.querySelector(".res-cost").value) || 0
+        };
     });
 
-    cancelRecipeBtn.addEventListener('click', clearRecipeForm);
+    resourceTableBody.innerHTML = "";
 
-    newRecipeForm.addEventListener('submit', async e => {
-        e.preventDefault();
+    Object.keys(rawResources).forEach(name => {
+        if (!rawResources[name]) rawResources[name] = { stackSize: 1, cost: 0 };
+        const stackSize = oldResources[name]?.stackSize ?? rawResources[name].stackSize;
+        const cost = oldResources[name]?.cost ?? rawResources[name].cost;
+        addResourceRow(name, stackSize, cost);
+    });
+}
 
-        const recipeName = document.getElementById('recipe-name').value.trim();
-        const category = document.getElementById('recipe-category').value;
-        const produces = parseInt(document.getElementById('recipe-produces').value, 10) || 1;
+// =====================
+// Add Resource Row
+// =====================
+function addResourceRow(name = "", stackSize = 1, cost = 0) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = `
+        <td><input type="text" class="res-name" value="${name}" placeholder="Resource"></td>
+        <td><input type="number" min="1" class="res-stack" value="${stackSize}"></td>
+        <td><input type="number" min="0" step="0.01" class="res-cost" value="${cost}"></td>
+        <td><button type="button" class="remove-res">×</button></td>
+    `;
+    resourceTableBody.appendChild(tr);
 
-        const ingredients = [];
-        document.querySelectorAll('.ingredient-entry').forEach(entry => {
-            const name = entry.querySelector('.ingredient-name').value.trim();
-            const qty = parseInt(entry.querySelector('.ingredient-qty').value, 10);
-            if (name && qty > 0) ingredients.push({ name, qty });
+    tr.querySelector(".remove-res").addEventListener("click", () => {
+        tr.remove();
+        updateRawResources();
+        if (selectedRecipe) populateIngredientTable(selectedRecipe, parseInt(recipeCountInput.value));
+    });
+
+    tr.querySelectorAll("input").forEach(input => {
+        input.addEventListener("input", () => {
+            updateRawResources();
+            if (selectedRecipe) populateIngredientTable(selectedRecipe, parseInt(recipeCountInput.value));
         });
-
-        if (!recipeName || !category || ingredients.length === 0) {
-            console.warn('Please fill in all required fields.');
-            return;
-        }
-
-        const id = slugify(recipeName);
-        const newRec = { id, name: recipeName, produces, ingredients };
-
-        if (!ALL_RECIPES[category]) ALL_RECIPES[category] = [];
-
-        const existingIdx = ALL_RECIPES[category].findIndex(r => r.id === id);
-        if (existingIdx >= 0) {
-            ALL_RECIPES[category][existingIdx] = newRec;
-        } else {
-            ALL_RECIPES[category].push(newRec);
-        }
-
-        // Alphabetical order for nicer UI
-        ALL_RECIPES[category].sort((a, b) => a.name.localeCompare(b.name));
-
-        // Persist locally
-        persistAllRecipes();
-
-        // Also send to KV (fire‑and‑forget)
-        await saveRecipesToServer();
-
-        console.log(`Recipe “${recipeName}” added/updated in ${category}.`);
-        clearRecipeForm();
-
-        // Refresh UI if we are currently viewing that category
-        if (categorySelect.value === category) {
-            populateRecipeSelect();
-        }
     });
 
-    // --------------------------------------------------------------
-    // LOCAL STORAGE PERSISTENCE (fallback / quick reload)
-    // --------------------------------------------------------------
-    function persistResourcePrices() {
-        try {
-            localStorage.setItem('resource_prices', JSON.stringify(RESOURCE_PRICES));
-        } catch (e) {
-            console.warn('⚠️ Could not persist resource prices', e);
-        }
-    }
+    updateRawResources();
+}
 
-    function persistAllRecipes() {
-        try {
-            localStorage.setItem('recipes_json', JSON.stringify(ALL_RECIPES));
-            console.log('🗄️ recipes persisted to localStorage');
-        } catch (e) {
-            console.warn('⚠️ Could not persist recipes', e);
-        }
-    }
+// =====================
+// Update Raw Resources
+// =====================
+function updateRawResources() {
+    rawResources = {};
+    resourceTableBody.querySelectorAll("tr").forEach(tr => {
+        const name = tr.querySelector(".res-name").value.trim();
+        const stack = parseFloat(tr.querySelector(".res-stack").value) || 1;
+        const cost = parseFloat(tr.querySelector(".res-cost").value) || 0;
+        if (name) rawResources[name] = { stackSize: stack, cost };
+    });
+}
 
-    function restoreResourcePricesFromStorage() {
-        try {
-            const saved = localStorage.getItem('resource_prices');
-            if (saved) Object.assign(RESOURCE_PRICES, JSON.parse(saved));
-        } catch (e) {
-            console.warn('⚠️ Could not read stored resource prices', e);
-        }
-    }
+// =====================
+// Update Totals
+// =====================
+function updateTotals() {
+    let total = 0;
+    let totalItems = 0;
+    const rows = calcTableBody.querySelectorAll(".row");
 
-    function restoreRecipesFromStorage() {
-        try {
-            const saved = localStorage.getItem('recipes_json');
-            if (saved) {
-                ALL_RECIPES = JSON.parse(saved);
-                console.log('🗄️ Loaded persisted recipes from localStorage');
-                populateCategorySelect();
-            }
-        } catch (e) {
-            console.warn('⚠️ Could not read stored recipes', e);
-        }
-    }
+    rows.forEach(row => {
+        const qty = parseFloat(row.querySelector(".qty").value) || 0;
+        const unitCost = parseFloat(row.querySelector(".unit-cost").value) || 0;
+        const itemTotal = qty * unitCost;
+        row.querySelector(".item-total").textContent = itemTotal.toFixed(2);
+        total += itemTotal;
+        totalItems += qty;
+    });
 
-    // --------------------------------------------------------------
-    // LOAD FROM KV ON STARTUP (if data exists) – otherwise static fallback
-    // --------------------------------------------------------------
-    async function loadFromKV() {
-        try {
-            const resp = await fetch('/api/load-all');
-            const data = await resp.json();
+    const unitsCreated = parseFloat(unitsCreatedInput.value) || 1;
 
-            if (data.recipes && Object.keys(data.recipes).length) {
-                ALL_RECIPES = data.recipes;
-                console.log('🔑 Loaded recipes from Vercel KV');
-                populateCategorySelect();
-            } else {
-                console.log('🔑 No recipes in KV – using static files');
-                await loadStaticRecipes();
-            }
+    grandTotalEl.textContent = total.toFixed(2);
+    listingFeeEl.textContent = Math.ceil(total / 20).toFixed(2);
+    totalItemsEl.textContent = totalItems;
+    totalGoldEl.textContent = (total / unitsCreated).toFixed(2);
+}
 
-            if (data.resources && Object.keys(data.resources).length) {
-                Object.assign(RESOURCE_PRICES, data.resources);
-                console.log('🔑 Loaded resources from Vercel KV');
-            } else {
-                console.log('🔑 No resources in KV – using static files');
-                await loadStaticResources();
-            }
-        } catch (e) {
-            console.error('❌ Failed to load from KV – falling back to static', e);
-            await loadStaticRecipes();
-            await loadStaticResources();
-        }
-    }
-
-    // --------------------------------------------------------------
-    // INITIALISE EVERYTHING
-    // --------------------------------------------------------------
-    loadFromKV();                     // attempt KV first
-    restoreRecipesFromStorage();      // localStorage fallback (quick reload)
-    restoreResourcePricesFromStorage();
-    updateAll();
-
-    // Show an empty resource table until a recipe is selected.
-    resourceTableBody.innerHTML = '';
-    resourceTableBody.appendChild(createResourceRow());
+// =====================
+// Event Listeners
+// =====================
+categorySelect.addEventListener("change", () => {
+    populateRecipeSelect();
+    recipeSelect.value = "";
 });
+
+recipeSelect.addEventListener("change", () => {
+    const cat = categorySelect.value;
+    const name = recipeSelect.value;
+    selectedRecipe = recipes[cat]?.find(r => r.name === name);
+    if (!selectedRecipe) return;
+
+    unitsCreatedInput.value = selectedRecipe.produces || 1;
+
+    rawResources = {};
+    extractBaseResources(selectedRecipe);
+
+    renderResourceTable();
+    populateIngredientTable(selectedRecipe, parseInt(recipeCountInput.value) || 1);
+});
+
+recipeCountInput.addEventListener("input", () => {
+    if (selectedRecipe) populateIngredientTable(selectedRecipe, parseInt(recipeCountInput.value) || 1);
+});
+
+unitsCreatedInput.addEventListener("input", () => {
+    updateTotals();
+});
+
+addResourceBtn.addEventListener("click", () => addResourceRow());
+
+resetBtn.addEventListener("click", () => {
+    recipeSelect.value = "";
+    categorySelect.value = "";
+    recipeCountInput.value = 1;
+    unitsCreatedInput.value = 1;
+    resourceTableBody.innerHTML = "";
+    initIngredientTable();
+    grandTotalEl.textContent = "0.00";
+    listingFeeEl.textContent = "0.00";
+    totalItemsEl.textContent = "0";
+    totalGoldEl.textContent = "0.00";
+    rawResources = {};
+});
+
+// =====================
+// Initialize
+// =====================
+loadRecipes();
